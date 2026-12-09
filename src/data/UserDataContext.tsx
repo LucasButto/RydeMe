@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { Auth } from 'firebase/auth';
 import { firebaseEnabled } from '../firebase/config';
 import { getFirebase } from '../firebase';
 import type { RecentPlace, SavedPlace, SavedRoute } from '../lib/userData';
@@ -87,11 +88,37 @@ export function UserDataProvider({ children }: { children: ReactNode }) {
     };
   }, [localRepo]);
 
+  // Firebase Auth ya cargado antes del clic: la ventana de Google tiene que abrirse en el mismo
+  // clic. Si antes se espera una carga, el navegador la trata como un popup no pedido y la bloquea.
+  const authLoaded = useRef<{ auth: Auth; mod: typeof import('firebase/auth') } | null>(null);
+  useEffect(() => {
+    if (!firebaseEnabled) return;
+    void Promise.all([getFirebase(), import('firebase/auth')])
+      .then(([{ auth }, mod]) => {
+        authLoaded.current = { auth, mod };
+      })
+      .catch(() => undefined);
+  }, []);
+
   const signIn = useCallback(async () => {
-    const [{ auth }, authMod] = await Promise.all([getFirebase(), import('firebase/auth')]);
-    const provider = new authMod.GoogleAuthProvider();
+    // Sin ningún `await` antes del popup (ver arriba).
+    let ready = authLoaded.current;
+    if (!ready) {
+      const [{ auth }, mod] = await Promise.all([getFirebase(), import('firebase/auth')]);
+      ready = { auth, mod };
+    }
+    const provider = new ready.mod.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
-    await authMod.signInWithPopup(auth, provider);
+    try {
+      await ready.mod.signInWithPopup(ready.auth, provider);
+    } catch (err) {
+      // Si igual se bloquea el popup, se inicia sesión en la misma pestaña.
+      if ((err as { code?: string }).code === 'auth/popup-blocked') {
+        await ready.mod.signInWithRedirect(ready.auth, provider);
+        return;
+      }
+      throw err;
+    }
   }, []);
 
   const signOut = useCallback(async () => {
