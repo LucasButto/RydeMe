@@ -229,6 +229,26 @@ function SaveRouteForm({ onDone }: { onDone(): void }) {
   );
 }
 
+/** Mensaje para cada error de login. Los de configuración dicen qué falta en Firebase. */
+function signInErrorMessage(code: string | undefined): string {
+  switch (code) {
+    case 'auth/popup-blocked':
+      return 'El navegador bloqueó la ventana de Google. Permití las ventanas emergentes para este sitio y probá de nuevo.';
+    case 'auth/unauthorized-domain':
+      return 'Este dominio no está autorizado en Firebase (Authentication → Configuración → Dominios autorizados).';
+    case 'auth/operation-not-allowed':
+    case 'auth/configuration-not-found':
+      return 'El acceso con Google no está activado en Firebase (Authentication → Método de acceso → Google).';
+    case 'auth/invalid-api-key':
+    case 'auth/api-key-not-valid.-please-pass-a-valid-api-key.':
+      return 'La configuración de Firebase no es válida: revisá las variables VITE_FIREBASE_* y volvé a desplegar.';
+    case 'auth/network-request-failed':
+      return 'No pudimos conectarnos con Google. Revisá tu conexión y probá de nuevo.';
+    default:
+      return `No pudimos iniciar sesión. Probá de nuevo.${code ? ` (${code})` : ''}`;
+  }
+}
+
 function Account() {
   const data = useUserData();
   const { theme } = useTheme();
@@ -242,7 +262,8 @@ function Account() {
     } catch (err) {
       const code = (err as { code?: string }).code;
       if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
-        toast('No pudimos iniciar sesión. Probá de nuevo.', 'error');
+        console.error('[RydeMe] No se pudo iniciar sesión:', code ?? err, err);
+        toast(signInErrorMessage(code), 'error');
       }
     } finally {
       setBusy(false);
