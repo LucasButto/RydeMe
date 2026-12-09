@@ -1,0 +1,17 @@
+node_modules
+dist
+dev-dist
+coverage
+*.log
+.env
+.env.local
+.env.*.local
+.vercel
+.tools
+test-results
+playwright-report
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+*.tsbuildinfo
+lighthouse-*.json

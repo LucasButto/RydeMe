@@ -1,0 +1,80 @@
+rules_version = '2';
+
+// Cada usuario lee y escribe solo lo suyo, bajo users/{uid}. Todo lo demás queda denegado.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function str(v, min, max) {
+      return v is string && v.size() >= min && v.size() <= max;
+    }
+
+    function lat(v) { return v is number && v >= -90 && v <= 90; }
+    function lng(v) { return v is number && v >= -180 && v <= 180; }
+    function ts(v) { return (v is int || v is float) && v >= 0; }
+
+    function validUser(d) {
+      return d.keys().hasOnly(['displayName', 'photoURL', 'createdAt'])
+        && d.keys().hasAll(['createdAt'])
+        && (!('displayName' in d) || d.displayName == null || str(d.displayName, 0, 100))
+        && (!('photoURL' in d) || d.photoURL == null || str(d.photoURL, 0, 500))
+        && ts(d.createdAt);
+    }
+
+    function validPlace(d) {
+      return d.keys().hasOnly(['label', 'type', 'icon', 'color', 'lat', 'lng', 'address', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['label', 'type', 'icon', 'color', 'lat', 'lng', 'address', 'createdAt', 'updatedAt'])
+        && str(d.label, 1, 40)
+        && d.type in ['home', 'work', 'custom']
+        && str(d.icon, 1, 16)
+        && d.color is string && d.color.matches('^#[0-9A-Fa-f]{6}$')
+        && lat(d.lat) && lng(d.lng)
+        && str(d.address, 1, 300)
+        && ts(d.createdAt) && ts(d.updatedAt);
+    }
+
+    function validRoute(d) {
+      return d.keys().hasOnly(['name', 'points', 'destinationMode', 'returnToStart', 'criterion', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['name', 'points', 'destinationMode', 'returnToStart', 'criterion', 'createdAt', 'updatedAt'])
+        && str(d.name, 1, 60)
+        && d.points is list && d.points.size() >= 1 && d.points.size() <= 10
+        && d.destinationMode in ['fixed', 'lastStop']
+        && d.returnToStart is bool
+        && d.criterion in ['distance', 'duration']
+        && ts(d.createdAt) && ts(d.updatedAt);
+    }
+
+    function validRecent(d) {
+      return d.keys().hasOnly(['lat', 'lng', 'address', 'usedAt'])
+        && d.keys().hasAll(['lat', 'lng', 'address', 'usedAt'])
+        && lat(d.lat) && lng(d.lng)
+        && str(d.address, 1, 300)
+        && ts(d.usedAt);
+    }
+
+    match /users/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && validUser(request.resource.data);
+
+      match /places/{placeId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validPlace(request.resource.data);
+      }
+      match /routes/{routeId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validRoute(request.resource.data);
+      }
+      match /recents/{recentId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validRecent(request.resource.data);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

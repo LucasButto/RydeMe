@@ -1,0 +1,189 @@
+@import 'tailwindcss';
+@import 'maplibre-gl/dist/maplibre-gl.css';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: 'Fredoka', ui-rounded, 'Figtree', system-ui, sans-serif;
+  --font-sans: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --color-night: #1e1b4b;
+  --color-dusk: #7b2d8e;
+  --color-pink: #ff5c93;
+
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-line: var(--line);
+  --color-accent-ink: var(--accent-ink);
+  --color-danger: var(--danger);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root {
+  --bg: #f7f3fd;
+  --surface: #ffffff;
+  --surface-2: #f1ebfa;
+  --ink: #1a1433;
+  --ink-2: #554d70;
+  --line: #e2d9f0;
+  --accent-ink: #b8175a;
+  --danger: #b42318;
+  --ok: #067647;
+  --warn: #b54708;
+  --sheet-shadow: 0 -12px 40px -12px rgb(30 27 75 / 0.35);
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #0f0d24;
+  --surface: #17142f;
+  --surface-2: #221d44;
+  --ink: #f5f2ff;
+  --ink-2: #bdb4dd;
+  --line: #342d60;
+  --accent-ink: #ff7aa8;
+  --danger: #ff8a7a;
+  --ok: #5fd3a1;
+  --warn: #fdb022;
+  --sheet-shadow: 0 -12px 40px -8px rgb(0 0 0 / 0.6);
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+/* En la capa base: los componentes pueden reemplazarlo (el buscador marca el foco en su borde). */
+@layer base {
+  :focus-visible {
+    outline: 3px solid var(--color-pink);
+    outline-offset: 2px;
+    border-radius: 10px;
+  }
+}
+
+/* Degradé de marca: de violeta oscuro a magenta, como un atardecer. */
+.brand-gradient {
+  background: linear-gradient(135deg, #1e1b4b 0%, #4a2470 55%, #7b2d8e 100%);
+}
+
+.sunset-line {
+  background: linear-gradient(90deg, #7b2d8e, #ff5c93 60%, #ff9a6b);
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgb(255 92 147 / 0.55);
+  }
+  100% {
+    box-shadow: 0 0 0 14px rgb(255 92 147 / 0);
+  }
+}
+.mic-listening {
+  animation: pulse-ring 1.1s var(--ease-out-soft) infinite;
+}
+/* "Buscando tu ubicación…" dentro del campo: el ícono late como el punto azul del mapa. */
+.locating-dot {
+  animation: pulse-ring 1.1s var(--ease-out-soft) infinite;
+}
+
+@keyframes skeleton {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--line) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: skeleton 1.2s linear infinite;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 220ms var(--ease-out-soft) both;
+}
+
+dialog::backdrop {
+  background: rgb(15 13 36 / 0.55);
+  backdrop-filter: blur(2px);
+}
+dialog[open] {
+  animation: rise 200ms var(--ease-out-soft);
+}
+
+/* Marcadores del mapa */
+.rm-marker {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  font: 600 15px/1 var(--font-display);
+  border: 3px solid #fff;
+  box-shadow: 0 6px 16px -4px rgb(15 13 36 / 0.55);
+  cursor: grab;
+}
+.rm-marker--stop {
+  background: #ff5c93;
+  color: #1e1b4b;
+}
+.rm-marker--end {
+  background: #1e1b4b;
+  color: #fff;
+}
+.rm-marker--start {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  background: transparent;
+  border-width: 2px;
+}
+.rm-marker--start img {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+}
+.maplibregl-ctrl-attrib {
+  font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
