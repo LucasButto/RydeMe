@@ -78,7 +78,7 @@ export function BottomSheet({ snap, onSnap, onHeight, children, peek, label }: P
       }}
     >
       <div
-        className="sunset-line pointer-events-none absolute inset-x-10 top-0 h-[3px] rounded-full opacity-80"
+        className="sheet-edge pointer-events-none absolute -inset-x-px -top-px h-[29px] rounded-t-[29px]"
         aria-hidden="true"
       />
       <div onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => (start.current = null, setDragH(null))} className="touch-none">

@@ -89,6 +89,22 @@ body {
   background: linear-gradient(90deg, #7b2d8e, #ff5c93 60%, #ff9a6b);
 }
 
+/* Borde superior del bottom sheet: la línea atardecer sigue las dos curvas de las esquinas.
+   Es un borde pintado con el degradé (la máscara deja ver solo el borde y oculta el interior).
+   Arriba es más grueso que a los costados: así, a lo largo de cada curva, el navegador lo va
+   afinando hasta terminar en punta. La punta no llega a 0 para que el color se siga viendo
+   y no lo tape el fondo. Se dibuja 1 px por fuera del panel para tapar su borde suavizado,
+   que si no deja ver el mapa (azul) en la parte más fina. */
+.sheet-edge {
+  border: 2px solid transparent;
+  border-top-width: 4px;
+  border-bottom: 0;
+  background: linear-gradient(90deg, #7b2d8e, #ff5c93 60%, #ff9a6b) border-box;
+  mask:
+    linear-gradient(#000 0 0) padding-box exclude,
+    linear-gradient(#000 0 0) border-box;
+}
+
 @keyframes pulse-ring {
   0% {
     box-shadow: 0 0 0 0 rgb(255 92 147 / 0.55);
