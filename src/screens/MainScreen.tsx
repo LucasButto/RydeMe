@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AppDialogs } from '../components/AppDialogs';
 import { CalculateBar } from '../components/CalculateBar';
@@ -19,6 +19,7 @@ import { addressToSnap } from '../providers/geocoding/streetAddress';
 import { pointFromPin } from '../state/pointFactory';
 import { useRoute } from '../state/RouteContext';
 import type { Slot } from '../state/routeReducer';
+import { SheetContext, type SheetCtl } from '../state/SheetContext';
 
 // El mapa (MapLibre) se carga aparte para que el panel aparezca enseguida.
 /** Ancho de la barra lateral en desktop (px). */
@@ -105,6 +106,35 @@ export function MainScreen() {
     if (!desktop) setSnap('collapsed');
   };
 
+  // ── Mientras se escribe en un buscador, el panel va entero (el teclado tapa la mitad de abajo)
+  // y al terminar vuelve a la altura que tenía. ──
+  const snapRef = useRef(snap);
+  useEffect(() => {
+    snapRef.current = snap;
+  }, [snap]);
+  const typingPrev = useRef<SheetSnap | null>(null);
+  const typingEndTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const sheetCtl = useMemo<SheetCtl>(
+    () => ({
+      mobile: !desktop,
+      typingStart() {
+        clearTimeout(typingEndTimer.current);
+        if (typingPrev.current === null) typingPrev.current = snapRef.current;
+        setSnap('full');
+      },
+      typingEnd() {
+        clearTimeout(typingEndTimer.current);
+        // Un instante de margen: pasar de un buscador a otro no baja y sube el panel.
+        typingEndTimer.current = setTimeout(() => {
+          const prev = typingPrev.current;
+          typingPrev.current = null;
+          if (prev) setSnap(prev === 'collapsed' ? 'half' : prev);
+        }, 80);
+      },
+    }),
+    [desktop],
+  );
+
   const padding = desktop ? { top: 24, bottom: 24, left: SIDEBAR_W, right: 24 } : { top: 70, bottom: sheetH, left: 10, right: 10 };
 
   const panel = (
@@ -114,7 +144,9 @@ export function MainScreen() {
           Estás sin conexión. Podés cargar puntos guardados, pero para buscar direcciones y calcular la ruta necesitás internet.
         </p>
       )}
-      <PointsPanel onPickOnMap={startPin} />
+      <SheetContext.Provider value={sheetCtl}>
+        <PointsPanel onPickOnMap={startPin} />
+      </SheetContext.Provider>
       <ResultsPanel />
       <RouteActions />
       <CalculateBar />
@@ -149,7 +181,9 @@ export function MainScreen() {
         >
           <div className="sunset-line h-1 shrink-0" aria-hidden="true" />
           <TopBar floating={false} />
-          <div className="min-h-0 flex-1 overflow-y-auto pb-6">{panel}</div>
+          <div data-scroll-panel className="min-h-0 flex-1 overflow-y-auto pb-6">
+            {panel}
+          </div>
         </aside>
       ) : (
         <>

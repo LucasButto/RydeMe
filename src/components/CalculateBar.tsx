@@ -9,7 +9,7 @@ export function CalculateBar() {
   const show = r.ready && r.status !== 'loading' && (r.status !== 'ready' || r.stale || r.options.length === 0);
   if (!show) return null;
   return (
-    <div className="sticky bottom-0 z-10 -mx-4 bg-gradient-to-t from-bg from-75% to-transparent px-4 pt-4 pb-2 lg:mx-0 lg:border-t lg:border-line lg:bg-surface lg:bg-none lg:px-5 lg:py-4">
+    <div data-calc-bar className="sticky bottom-0 z-10 -mx-4 bg-gradient-to-t from-bg from-75% to-transparent px-4 pt-4 pb-2 lg:mx-0 lg:border-t lg:border-line lg:bg-surface lg:bg-none lg:px-5 lg:py-4">
       <button
         type="button"
         onClick={() => void r.calculate()}

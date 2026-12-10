@@ -9,6 +9,7 @@ import { readJson, writeJson } from '../lib/storage';
 import type { LatLng, RoutePoint } from '../lib/types';
 import { geocoding } from '../providers/geocoding';
 import { pointFromSuggestion } from '../state/pointFactory';
+import { scrollPanelOf, useSheet } from '../state/SheetContext';
 import { IconLocate, IconMic, IconPin } from './icons';
 
 interface Props {
@@ -32,6 +33,8 @@ type Item = { kind: 'geo' } | { kind: 'suggestion'; s: Suggestion };
 
 const MIN_CHARS = 3;
 const DEBOUNCE_MS = 300;
+/** Buscador en el que se está escribiendo (en móvil, el que abrió el panel entero). */
+let typingOwner: HTMLElement | null = null;
 const INTERSECTION_DEBOUNCE_MS = 600;
 const MIC_NOTE_KEY = 'rydeme:mic-note-seen';
 
@@ -126,6 +129,95 @@ export function AddressSearch({
     [suggestions],
   );
 
+  // ── Móvil: mientras se escribe, el panel se abre entero y el campo queda arriba, a la vista,
+  // con lugar para ver sugerencias por encima del teclado. ──
+  const sheet = useSheet();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [listMax, setListMax] = useState<number | undefined>(undefined);
+  const fitList = useCallback(() => {
+    const list = wrapRef.current?.querySelector<HTMLElement>('[role="listbox"]');
+    const vv = window.visualViewport;
+    if (!list || !vv) return;
+    const top = list.getBoundingClientRect().top;
+    // Lo que queda entre la lista y el teclado (como mínimo, dos opciones).
+    setListMax(Math.max(120, Math.min(320, vv.offsetTop + vv.height - top - 8)));
+  }, []);
+  const pinToTop = useCallback(() => {
+    const anchor = (wrapRef.current?.closest('[data-search-anchor]') as HTMLElement | null) ?? wrapRef.current;
+    const panel = scrollPanelOf(anchor);
+    if (!anchor || !panel) return;
+    const delta = anchor.getBoundingClientRect().top - (panel.getBoundingClientRect().top + 8);
+    if (Math.abs(delta) > 1) panel.scrollBy({ top: delta });
+    requestAnimationFrame(fitList);
+  }, [fitList]);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const startTyping = useCallback(() => {
+    if (!sheet.mobile || typingOwner === wrapRef.current) return;
+    typingOwner = wrapRef.current;
+    sheet.typingStart();
+    // Espacio extra al final para poder subir el campo hasta arriba aunque sea el último.
+    panelRef.current = scrollPanelOf(wrapRef.current);
+    if (panelRef.current) panelRef.current.style.paddingBottom = '70vh';
+    pinToTop();
+    // Otra vez cuando terminan de abrirse el panel y el teclado.
+    setTimeout(pinToTop, 260);
+    setTimeout(pinToTop, 520);
+  }, [sheet, pinToTop]);
+  const stopTyping = useCallback(
+    (el: HTMLElement | null = wrapRef.current) => {
+      // Si otro buscador ya tomó el control (se pasó de uno a otro), no tocar nada.
+      if (!el || typingOwner !== el) return;
+      typingOwner = null;
+      if (panelRef.current) panelRef.current.style.paddingBottom = '';
+      sheet.typingEnd();
+    },
+    [sheet],
+  );
+  /** Este buscador es el que se está usando para escribir. */
+  const isTyping = () => wrapRef.current !== null && typingOwner === wrapRef.current;
+  // Al elegir una opción el campo desaparece (queda el punto cargado): cerrar el modo escritura.
+  const stopRef = useRef(stopTyping);
+  useEffect(() => {
+    stopRef.current = stopTyping;
+  });
+  useEffect(() => {
+    const el = wrapRef.current;
+    // Con autoFocus el foco llega al montar, a veces sin pasar por onFocus.
+    if (el && document.activeElement && el.contains(document.activeElement)) startTyping();
+    return () => {
+      // Solo si de verdad se fue de la pantalla (React, en desarrollo, simula desmontar y volver).
+      setTimeout(() => {
+        if (!el?.isConnected) stopRef.current(el);
+      }, 0);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // El teclado cambia el alto visible: ajustar la lista. Si se cerró sin salir del campo
+  // (botón "atrás" de Android), también se termina el modo escritura.
+  const keyboardWasOpen = useRef(false);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv || !sheet.mobile) return;
+    let tallest = vv.height;
+    const on = () => {
+      tallest = Math.max(tallest, vv.height);
+      if (!isTyping()) return;
+      fitList();
+      if (vv.height < tallest - 120) keyboardWasOpen.current = true;
+      else if (keyboardWasOpen.current && vv.height >= tallest - 40) {
+        keyboardWasOpen.current = false;
+        stopTyping();
+      }
+    };
+    vv.addEventListener('resize', on);
+    return () => vv.removeEventListener('resize', on);
+  }, [sheet.mobile, fitList, stopTyping]);
+  useEffect(() => {
+    if (!open || !isTyping()) return;
+    const id = requestAnimationFrame(fitList);
+    return () => cancelAnimationFrame(id);
+  }, [open, items.length, fitList]);
+
   const choose = (item: Item) => {
     setOpen(false);
     if (item.kind === 'geo') onUseMyLocation();
@@ -188,7 +280,7 @@ export function AddressSearch({
   const activeId = open && items[active] ? `${listId}-opt-${active}` : undefined;
 
   return (
-    <div className="relative" aria-busy={locating || undefined}>
+    <div ref={wrapRef} className="relative" aria-busy={locating || undefined}>
       <label htmlFor={inputId} className="sr-only">
         {label}
       </label>
@@ -219,8 +311,17 @@ export function AddressSearch({
             setOpen(true);
             setActive(e.target.value ? 1 : 0);
           }}
-          onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onFocus={() => {
+            setOpen(true);
+            startTyping();
+          }}
+          onClick={startTyping}
+          onBlur={() =>
+            setTimeout(() => {
+              setOpen(false);
+              if (document.activeElement !== inputRef.current) stopTyping();
+            }, 150)
+          }
           onKeyDown={onKeyDown}
           readOnly={locating}
           className="min-h-12 w-full min-w-0 bg-transparent py-2 text-base text-ink outline-none placeholder:text-ink-2"
@@ -280,7 +381,8 @@ export function AddressSearch({
         role="listbox"
         aria-label={`Sugerencias para ${label.toLowerCase()}`}
         hidden={!open}
-        className="absolute inset-x-0 z-30 mt-1 max-h-80 overflow-y-auto rounded-2xl border border-line bg-surface p-1 shadow-xl"
+        style={listMax ? { maxHeight: listMax } : undefined}
+        className="absolute inset-x-0 z-30 mt-1 max-h-80 overflow-y-auto overscroll-contain rounded-2xl border border-line bg-surface p-1 shadow-xl"
       >
         {items.map((item, i) => {
           const isActive = i === active;

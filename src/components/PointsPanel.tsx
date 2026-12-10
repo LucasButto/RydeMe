@@ -14,6 +14,7 @@ import { MAX_STOPS, type LatLng, type RoutePoint } from "../lib/types";
 import { useGeo } from "../state/GeoContext";
 import { useRoute } from "../state/RouteContext";
 import type { Slot } from "../state/routeReducer";
+import { revealInPanel } from "../state/SheetContext";
 import { useUi } from "../state/UiContext";
 import { AddressSearch } from "./AddressSearch";
 import { IconGrip, IconLocate, IconPlus } from "./icons";
@@ -82,6 +83,7 @@ export function PointsPanel({
   const setPoint = (slot: Slot, point: RoutePoint) => {
     dispatch({ type: "setPoint", slot, point });
     setEditing(null);
+    if (slot.kind === "stop" && slot.id) scheduleReveal("stop");
     if (
       point.source === "search" ||
       point.source === "recent" ||
@@ -228,6 +230,52 @@ export function PointsPanel({
     prevDrops.current = uberDrops;
   }, [uberDrops, toast]);
 
+  // ── Después de cargar un punto, dejar a la vista el paso siguiente ──
+  // Inicio → "Agregá una parada". Parada → "Agregá una parada" y el destino final (si hay).
+  // Destino → el destino (abajo queda fija la barra de "Calcular").
+  const startRef = useRef<HTMLDivElement>(null);
+  const addRef = useRef<HTMLDivElement>(null);
+  const destRef = useRef<HTMLDivElement>(null);
+  // Solo los ids: un punto nuevo trae id nuevo; arrastrar un pin en el mapa no cambia nada acá.
+  // (Cambiar una parada que ya estaba conserva su id: eso lo avisa setPoint.)
+  const startSig = draft.start?.id ?? "";
+  const stopsSig = draft.stops.map((s) => s.id).join("|");
+  const destSig = draft.destination?.id ?? "";
+  const prevSig = useRef({
+    startSig,
+    stopsSig,
+    destSig,
+    stopsN: draft.stops.length,
+  });
+  const revealNext = (kind: "start" | "stop" | "destination") => {
+    if (kind === "destination") revealInPanel(destRef.current, destRef.current);
+    else if (kind === "stop")
+      revealInPanel(addRef.current, destRef.current ?? addRef.current);
+    else revealInPanel(startRef.current, addRef.current);
+  };
+  const revealTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  // Se espera a que se cierre el teclado y el panel vuelva a su altura.
+  const scheduleReveal = (kind: "start" | "stop" | "destination") => {
+    clearTimeout(revealTimer.current);
+    revealTimer.current = setTimeout(() => revealNext(kind), 320);
+  };
+  useEffect(() => () => clearTimeout(revealTimer.current), []);
+  useEffect(() => {
+    const p = prevSig.current;
+    prevSig.current = {
+      startSig,
+      stopsSig,
+      destSig,
+      stopsN: draft.stops.length,
+    };
+    if (destSig && destSig !== p.destSig) scheduleReveal("destination");
+    else if (draft.stops.length > p.stopsN) scheduleReveal("stop");
+    else if (startSig && startSig !== p.startSig) scheduleReveal("start");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startSig, stopsSig, destSig]);
+
   const sectionLabel =
     "text-xs font-bold uppercase tracking-wider text-accent-ink";
 
@@ -273,7 +321,11 @@ export function PointsPanel({
       </div>
 
       {/* Inicio */}
-      <div className="rounded-2xl border border-pink/40 bg-pink/[0.07] p-1.5">
+      <div
+        ref={startRef}
+        data-search-anchor
+        className="scroll-mt-2 rounded-2xl border border-pink/40 bg-pink/[0.07] p-1.5"
+      >
         <div className="mb-1 flex min-h-8 items-center justify-between pr-1 pl-2">
           <span className={sectionLabel}>Inicio</span>
           {!draft.start && (
@@ -396,30 +448,32 @@ export function PointsPanel({
         <p className="sr-only" aria-live="polite">
           {announce}
         </p>
-        {editing === "new-stop" ? (
-          <div className="mt-1.5">
-            {search(
-              { kind: "stop" },
-              `Parada ${draft.stops.length + 1}`,
-              "Dirección de la parada",
-              true,
-              undefined,
-              true,
-            )}
-          </div>
-        ) : (
-          <button
-            type="button"
-            disabled={!canAdd}
-            onClick={() => setEditing("new-stop")}
-            className="mt-1.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-ink-2/50 font-semibold text-ink-2 transition-colors duration-150 hover:border-pink hover:text-ink disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <IconPlus width={18} height={18} />
-            {canAdd
-              ? "Agregá una parada"
-              : `Llegaste al máximo de ${MAX_STOPS} paradas`}
-          </button>
-        )}
+        <div ref={addRef}>
+          {editing === "new-stop" ? (
+            <div className="mt-1.5">
+              {search(
+                { kind: "stop" },
+                `Parada ${draft.stops.length + 1}`,
+                "Dirección de la parada",
+                true,
+                undefined,
+                true,
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={!canAdd}
+              onClick={() => setEditing("new-stop")}
+              className="mt-1.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-ink-2/50 font-semibold text-ink-2 transition-colors duration-150 hover:border-pink hover:text-ink disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <IconPlus width={18} height={18} />
+              {canAdd
+                ? "Agregá una parada"
+                : `Llegaste al máximo de ${MAX_STOPS} paradas`}
+            </button>
+          )}
+        </div>
         {overUber && (
           <p
             role="status"
@@ -437,7 +491,11 @@ export function PointsPanel({
 
       {/* Destino final */}
       {end !== "lastStop" && (
-        <div className="rounded-2xl border border-dusk/45 bg-dusk/[0.08] p-1.5 dark:border-pink/30">
+        <div
+          ref={destRef}
+          data-search-anchor
+          className="rounded-2xl border border-dusk/45 bg-dusk/[0.08] p-1.5 dark:border-pink/30"
+        >
           <div className="mb-1 flex min-h-8 items-center pl-2">
             <span className={sectionLabel}>Destino final</span>
           </div>

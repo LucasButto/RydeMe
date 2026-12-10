@@ -101,7 +101,7 @@ export function BottomSheet({ snap, onSnap, onHeight, children, peek, label }: P
         </button>
       </div>
       {peek && <div className="shrink-0 px-4 pb-2">{peek}</div>}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6" hidden={snap === 'collapsed' && dragH === null}>
+      <div data-scroll-panel className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6" hidden={snap === 'collapsed' && dragH === null}>
         {children}
       </div>
     </section>

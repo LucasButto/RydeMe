@@ -49,11 +49,15 @@ function markerEl(kind: 'start' | 'stop' | 'end', label: string, text = ''): HTM
 const DRAG_TOLERANCE_PX = 8;
 /** Un arrastre más corto que esto se descarta y el marcador vuelve a su lugar. */
 const MIN_DRAG_PX = 16;
+/** Zoom al poner una esquina: se ven las dos calles y se puede acomodar el pin. */
+const CORNER_ZOOM = 17.5;
 
 export function MapView({ theme, padding, onMapClick, onMarkerMoved }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const markers = useRef(new globalThis.Map<string, { marker: Marker; sig: string }>());
+  /** Último pin que arrastró el usuario: ese cambio no mueve la cámara. */
+  const draggedId = useRef<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const route = useRoute();
@@ -252,6 +256,7 @@ export function MapView({ theme, padding, onMapClick, onMarkerMoved }: Props) {
           marker.setLngLat(map.unproject([start.x, start.y]));
           return;
         }
+        draggedId.current = id;
         cbs.current.onMarkerMoved(id, { lat: ll.lat, lng: ll.lng });
       });
       markers.current.set(id, { marker, sig });
@@ -327,11 +332,51 @@ export function MapView({ theme, padding, onMapClick, onMarkerMoved }: Props) {
     return true;
   }, []);
 
+  /** Acerca el mapa a una esquina para que el usuario acomode el pin donde quiere parar. */
+  const focusCorner = useCallback((lng: number, lat: number) => {
+    const map = mapRef.current;
+    if (!map) return false;
+    const pad = padRef.current;
+    const el = map.getContainer();
+    const safe = { top: pad.top + 40, bottom: pad.bottom + 40, left: pad.left + 28, right: pad.right + 28 };
+    if (el.clientHeight - safe.top - safe.bottom < 140) return false;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    map.easeTo({ center: [lng, lat], zoom: CORNER_ZOOM, padding: safe, duration: reduce ? 0 : 450 });
+    // No reencuadrar todo el recorrido al mover el panel: el usuario está eligiendo el lugar exacto.
+    userMoved.current = true;
+    return true;
+  }, []);
+
   // Encuadre pendiente: se pidió con el panel arriba y se hace cuando el panel deja ver el mapa.
-  const pendingFit = useRef(false);
+  const pending = useRef<null | { kind: 'fit' } | { kind: 'corner'; lng: number; lat: number }>(null);
+  const runCamera = useCallback(
+    (t: { kind: 'fit' } | { kind: 'corner'; lng: number; lat: number }) => {
+      const ok = t.kind === 'fit' ? fitToRoute(true) : focusCorner(t.lng, t.lat);
+      pending.current = ok ? null : t;
+    },
+    [fitToRoute, focusCorner],
+  );
+  // Posición anterior de cada punto, para saber qué cambió.
+  const prevPos = useRef(new globalThis.Map<string, string>());
   useEffect(() => {
-    if (markerList.length === 0) return;
-    pendingFit.current = !fitToRoute(true);
+    const prev = prevPos.current;
+    const next = new globalThis.Map(markerList.map((m) => [m.p.id, `${m.p.lat.toFixed(5)},${m.p.lng.toFixed(5)}`]));
+    prevPos.current = next;
+    const changed = markerList.filter((m) => prev.get(m.p.id) !== next.get(m.p.id));
+    const dragged = draggedId.current;
+    draggedId.current = null;
+    const removed = [...prev.keys()].some((id) => !next.has(id));
+    if (markerList.length === 0 || (changed.length === 0 && !removed)) return;
+    if (changed.length === 0) return runCamera({ kind: 'fit' });
+    // El usuario arrastró un pin: la cámara se queda donde está.
+    if (changed.length === 1 && changed[0]!.p.id === dragged) return;
+    // Una esquina recién puesta: acercar el mapa ahí para elegir dónde parar.
+    const only = changed.length === 1 ? changed[0]!.p : null;
+    if (only && (only.streets?.length ?? 0) >= 2) {
+      runCamera({ kind: 'corner', lng: only.lng, lat: only.lat });
+      return;
+    }
+    runCamera({ kind: 'fit' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitKey]);
 
@@ -339,9 +384,10 @@ export function MapView({ theme, padding, onMapClick, onMarkerMoved }: Props) {
   const padBottom = padding.bottom;
   useEffect(() => {
     if (fitCoords.current.length === 0) return;
-    if (!pendingFit.current && (userMoved.current || cbs.current.pinActive)) return;
-    pendingFit.current = !fitToRoute(true);
-  }, [padBottom, fitToRoute]);
+    if (pending.current) return runCamera(pending.current);
+    if (userMoved.current || cbs.current.pinActive) return;
+    runCamera({ kind: 'fit' });
+  }, [padBottom, runCamera]);
 
   // ── Rutas (elegida en rosa, alternativas en gris) ──
   const { options, manual, selected, geometries, geometryKey } = route;
