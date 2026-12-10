@@ -270,27 +270,78 @@ export function MapView({ theme, padding, onMapClick, onMarkerMoved }: Props) {
   useEffect(() => {
     padRef.current = padding;
   });
+  // Coordenadas de lo que hay que mostrar entero: los puntos y, si ya hay, la ruta elegida.
+  const fitCoords = useRef<[number, number][]>([]);
+  const { options: opts, manual: man, selected: sel, geometries: geos, geometryKey: gk } = route;
+  const chosenRoute = sel === 'manual' ? man : opts[sel as number];
+  const chosenLine = chosenRoute ? geos[gk(chosenRoute)]?.coordinates : undefined;
+  useEffect(() => {
+    fitCoords.current = [
+      ...markerList.map((m) => [m.p.lng, m.p.lat] as [number, number]),
+      ...((chosenLine ?? []) as [number, number][]),
+    ];
+  });
+  // Si el usuario movió el mapa a mano, no lo volvemos a encuadrar solo porque se movió el panel.
+  const userMoved = useRef(false);
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || markerList.length === 0) return;
-    const pad = padRef.current;
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const safe = {
-      top: pad.top + 30,
-      bottom: Math.min(pad.bottom + 30, map.getContainer().clientHeight * 0.55),
-      left: pad.left + 30,
-      right: pad.right + 30,
+    if (!map) return;
+    const on = (e: { originalEvent?: unknown }) => {
+      if (e.originalEvent) userMoved.current = true;
     };
-    if (markerList.length === 1) {
-      const p = markerList[0]!.p;
-      map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 14), padding: safe, duration: reduce ? 0 : 400 });
-      return;
+    map.on('movestart', on);
+    return () => {
+      map.off('movestart', on);
+    };
+  }, []);
+
+  /** Encuadra el recorrido en la parte del mapa que se ve (sin el panel). Devuelve false si no hay lugar. */
+  const fitToRoute = useCallback((animate: boolean) => {
+    const map = mapRef.current;
+    const coords = fitCoords.current;
+    if (!map || coords.length === 0) return false;
+    const pad = padRef.current;
+    const el = map.getContainer();
+    const mobile = el.clientWidth < 768;
+    // Margen para que los marcadores (≈40 px, centrados en el punto) no queden cortados.
+    const v = 40;
+    const h = mobile ? 28 : 40;
+    const safe = { top: pad.top + v, bottom: pad.bottom + v, left: pad.left + h, right: pad.right + h };
+    // Con el panel abierto del todo casi no se ve el mapa: encuadrar ahí alejaría muchísimo.
+    // Esperamos a que el panel baje y encuadramos entonces.
+    if (el.clientHeight - safe.top - safe.bottom < 140 || el.clientWidth - safe.left - safe.right < 140) return false;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const duration = animate && !reduce ? 450 : 0;
+    if (coords.length === 1) {
+      const [lng, lat] = coords[0]!;
+      map.easeTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 14), padding: safe, duration });
+    } else {
+      const b = new LngLatBounds();
+      coords.forEach((c) => b.extend(c));
+      // absolutePadding: sin esto MapLibre suma el padding que dejó el encuadre anterior al nuevo,
+      // el hueco útil se achica cada vez y el mapa se aleja de más. linear: sin el "vuelo" que se
+      // aleja a mitad de la animación.
+      map.fitBounds(b, { padding: safe, absolutePadding: true, linear: true, maxZoom: 15, duration });
     }
-    const b = new LngLatBounds();
-    markerList.forEach((m) => b.extend([m.p.lng, m.p.lat]));
-    map.fitBounds(b, { padding: safe, maxZoom: 15, duration: reduce ? 0 : 450 });
+    userMoved.current = false;
+    return true;
+  }, []);
+
+  // Encuadre pendiente: se pidió con el panel arriba y se hace cuando el panel deja ver el mapa.
+  const pendingFit = useRef(false);
+  useEffect(() => {
+    if (markerList.length === 0) return;
+    pendingFit.current = !fitToRoute(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitKey]);
+
+  // En móvil, cuando el panel cambia de altura, reencuadrar para que el recorrido ocupe lo que se ve.
+  const padBottom = padding.bottom;
+  useEffect(() => {
+    if (fitCoords.current.length === 0) return;
+    if (!pendingFit.current && (userMoved.current || cbs.current.pinActive)) return;
+    pendingFit.current = !fitToRoute(true);
+  }, [padBottom, fitToRoute]);
 
   // ── Rutas (elegida en rosa, alternativas en gris) ──
   const { options, manual, selected, geometries, geometryKey } = route;
